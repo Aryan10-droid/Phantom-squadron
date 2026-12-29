@@ -1,89 +1,612 @@
-    canvas.height - player.size, player.y
-  ));
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STEALTH DOGFIGHT - Air Combat</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #08121e;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
 }
 
-// Move enemies
-function moveEnemies() {
-  enemies.forEach(enemy => {
-    enemy.x += enemy.vx;
-    enemy.y += enemy.vy;
-
-    // Bounce off canvas boundaries
-    if (enemy.x <= 0 ||
-        enemy.x + enemy.size >= canvas.width) {
-      enemy.vx *= -1;
-    }
-
-    if (enemy.y <= 0 ||
-        enemy.y + enemy.size >= canvas.height) {
-      enemy.vy *= -1;
-    }
-
-    // Check collision
-    if (isColliding(player, enemy)) {
-      gameOver = true;
-    }
-  });
+h1 {
+  color: #43d9ff;
+  letter-spacing: 3px;
+  margin: 15px 0 5px;
 }
 
-// Draw everything
-function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+.hud {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 12px;
+  font-size: 14px;
+}
 
-  // Player
-  ctx.fillStyle = "#3498db";
-  ctx.fillRect(player.x, player.y,
-               player.size, player.size);
+canvas {
+  display: block;
+  width: min(96vw, 900px);
+  height: auto;
+  margin: auto;
+  border: 2px solid #3b829d;
+  background: #101d2b;
+}
 
-  // Enemies
-  enemies.forEach(enemy => {
-    ctx.fillStyle = "#e74c3c";
-    ctx.fillRect(enemy.x, enemy.y,
-                 enemy.size, enemy.size);
-  });
+.controls {
+  padding: 12px;
+  color: #a8c9d8;
+  font-size: 13px;
+}
 
-  // Game over screen
-  if (gameOver) {
-    ctx.fillStyle = "white";
-    ctx.font = "40px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText("GAME OVER",
-                 canvas.width / 2,
-                 canvas.height / 2);
+button {
+  padding: 11px 20px;
+  margin: 5px;
+  border: none;
+  border-radius: 5px;
+  background: #087fa8;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #10b7e5;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>STEALTH DOGFIGHT</h1>
+
+<div class="hud">
+  <span>PLAYER HP: <b id="health">100</b></span>
+  <span>SCORE: <b id="score">0</b></span>
+  <span>ENEMIES: <b id="enemyCount">4</b></span>
+  <span>STATUS: <b id="status">ACTIVE</b></span>
+</div>
+
+<canvas id="game" width="900" height="550"></canvas>
+
+<div class="controls">
+  WASD / ARROW KEYS = MOVE |
+  SPACE = ENERGY PULSE
+  <br>
+  <button onclick="restartGame()">RESTART MISSION</button>
+</div>
+
+<script>
+
+// ====================================
+// GAME INITIALIZATION
+// ====================================
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const W = canvas.width;
+const H = canvas.height;
+
+let keys = {};
+let score = 0;
+let gameOver = false;
+let animationId;
+let lastShot = 0;
+let frame = 0;
+
+const player = {
+  x: 450,
+  y: 420,
+  hp: 100,
+  speed: 5,
+  size: 22,
+  angle: 0
+};
+
+let enemies = [];
+let friendlyDrones = [];
+let enemyDrones = [];
+let projectiles = [];
+let particles = [];
+
+// ====================================
+// INPUT
+// ====================================
+
+document.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+
+  if ([" ", "arrowup", "arrowdown",
+       "arrowleft", "arrowright"].includes(
+       e.key.toLowerCase())) {
+    e.preventDefault();
   }
-}
+});
 
-// Main game loop
-function gameLoop() {
-  if (!gameOver) {
-    movePlayer();
-    moveEnemies();
-    score++;
-    scoreDisplay.textContent = score;
-  }
+document.addEventListener("keyup", e => {
+  keys[e.key.toLowerCase()] = false;
+});
 
-  draw();
-  requestAnimationFrame(gameLoop);
-}
+// ====================================
+// RESET GAME
+// ====================================
 
-// Restart
 function restartGame() {
-  player.x = 280;
-  player.y = 180;
-
-  enemies = [
-    { x: 50, y: 50, size: 30, vx: 3, vy: 2 },
-    { x: 450, y: 100, size: 30, vx: -2, vy: 3 },
-    { x: 250, y: 300, size: 30, vx: 2, vy: -3 }
-  ];
+  player.x = 450;
+  player.y = 420;
+  player.hp = 100;
+  player.angle = 0;
 
   score = 0;
   gameOver = false;
-  scoreDisplay.textContent = score;
+  lastShot = 0;
+
+  projectiles = [];
+  particles = [];
+
+  enemies = [
+    {x:150,y:100,hp:60,speed:1.5,size:22,phase:0},
+    {x:750,y:130,hp:60,speed:1.8,size:22,phase:2},
+    {x:300,y:200,hp:60,speed:1.6,size:22,phase:4}
+  ];
+
+  friendlyDrones = [
+    {x:400,y:450},
+    {x:500,y:450}
+  ];
+
+  enemyDrones = [
+    {x:200,y:160,hp:30,size:15,phase:1},
+    {x:700,y:200,hp:30,size:15,phase:3}
+  ];
+
+  document.getElementById("status").textContent = "ACTIVE";
+
+  cancelAnimationFrame(animationId);
+  loop();
 }
 
-gameLoop();
-</script>
+// ====================================
+// COLLISION DETECTION
+// ====================================
 
+function collision(a,b) {
+  return (
+    a.x - a.size < b.x + b.size &&
+    a.x + a.size > b.x - b.size &&
+    a.y - a.size < b.y + b.size &&
+    a.y + a.size > b.y - b.size
+  );
+}
+
+function distance(a,b) {
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+
+// ====================================
+// DRAW AIRCRAFT
+// ====================================
+
+function drawJet(x,y,color,angle=0) {
+
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = color;
+
+  ctx.beginPath();
+  ctx.moveTo(0,-25);
+  ctx.lineTo(9,5);
+  ctx.lineTo(25,17);
+  ctx.lineTo(22,22);
+  ctx.lineTo(0,14);
+  ctx.lineTo(-22,22);
+  ctx.lineTo(-25,17);
+  ctx.lineTo(-9,5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "#172b3a";
+  ctx.beginPath();
+  ctx.moveTo(0,-16);
+  ctx.lineTo(5,7);
+  ctx.lineTo(-5,7);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+// ====================================
+// DRAW DRONES
+// ====================================
+
+function drawDrone(x,y,color) {
+
+  ctx.fillStyle = color;
+
+  ctx.fillRect(x-9,y-9,18,18);
+  ctx.fillRect(x-21,y-3,12,6);
+  ctx.fillRect(x+9,y-3,12,6);
+
+  ctx.strokeStyle = color;
+  ctx.strokeRect(x-13,y-13,26,26);
+}
+
+// ====================================
+// PLAYER MOVEMENT
+// ====================================
+
+function updatePlayer() {
+
+  let dx = 0;
+  let dy = 0;
+
+  if(keys["w"] || keys["arrowup"]) dy--;
+  if(keys["s"] || keys["arrowdown"]) dy++;
+  if(keys["a"] || keys["arrowleft"]) dx--;
+  if(keys["d"] || keys["arrowright"]) dx++;
+
+  if(dx || dy) {
+    player.angle = Math.atan2(dy,dx) + Math.PI/2;
+
+    const length = Math.hypot(dx,dy);
+    player.x += dx / length * player.speed;
+    player.y += dy / length * player.speed;
+  }
+
+  player.x = Math.max(30,Math.min(W-30,player.x));
+  player.y = Math.max(30,Math.min(H-30,player.y));
+}
+
+// ====================================
+// ENERGY PROJECTILE SYSTEM
+// ====================================
+
+function shoot() {
+
+  const now = Date.now();
+
+  if(keys[" "] && now-lastShot > 220) {
+
+    projectiles.push({
+      x:player.x,
+      y:player.y,
+      vx:Math.sin(player.angle)*8,
+      vy:-Math.cos(player.angle)*8,
+      friendly:true,
+      size:5
+    });
+
+    lastShot = now;
+  }
+}
+
+// ====================================
+// FRIENDLY DRONES
+// ====================================
+
+function updateFriendlyDrones() {
+
+  friendlyDrones.forEach((d,i)=>{
+
+    let targetX = player.x + (i===0?-50:50);
+    let targetY = player.y + 40;
+
+    d.x += (targetX-d.x)*0.06;
+    d.y += (targetY-d.y)*0.06;
+
+  });
+}
+
+// ====================================
+// ENEMY AI MOVEMENT
+// ====================================
+
+function updateEnemies() {
+
+  enemies.forEach(e=>{
+
+    const dx = player.x-e.x;
+    const dy = player.y-e.y;
+    const dist = Math.hypot(dx,dy) || 1;
+
+    e.x += dx/dist*e.speed;
+    e.y += dy/dist*e.speed;
+
+    e.x += Math.sin(frame/35+e.phase)*0.8;
+    e.y += Math.cos(frame/40+e.phase)*0.5;
+
+    if(distance(player,e)<30) {
+      player.hp -= 0.12;
+    }
+
+  });
+
+  enemyDrones.forEach(d=>{
+
+    d.x += Math.sin(frame/30+d.phase)*1.5;
+    d.y += Math.cos(frame/35+d.phase)*1.5;
+
+    if(distance(player,d)<28) {
+      player.hp -= 0.08;
+    }
+
+  });
+}
+
+// ====================================
+// UPDATE PROJECTILES
+// ====================================
+
+function updateProjectiles() {
+
+  projectiles.forEach(p=>{
+
+    p.x += p.vx;
+    p.y += p.vy;
+
+    if(p.friendly) {
+
+      [...enemies,...enemyDrones].forEach(e=>{
+
+        if(e.hp>0 && collision(p,e)) {
+
+          e.hp -= 25;
+          p.dead = true;
+
+          if(e.hp<=0) {
+            score += 100;
+            createExplosion(e.x,e.y);
+          }
+
+        }
+
+      });
+
+    }
+
+  });
+
+  projectiles = projectiles.filter(p=>
+    !p.dead &&
+    p.x>=0 && p.x<=W &&
+    p.y>=0 && p.y<=H
+  );
+
+  enemies = enemies.filter(e=>e.hp>0);
+  enemyDrones = enemyDrones.filter(e=>e.hp>0);
+}
+
+// ====================================
+// PARTICLE EFFECTS
+// ====================================
+
+function createExplosion(x,y) {
+
+  for(let i=0;i<12;i++) {
+
+    particles.push({
+      x:x,
+      y:y,
+      vx:(Math.random()-0.5)*5,
+      vy:(Math.random()-0.5)*5,
+      life:25
+    });
+
+  }
+}
+
+function updateParticles() {
+
+  particles.forEach(p=>{
+    p.x+=p.vx;
+    p.y+=p.vy;
+    p.life--;
+  });
+
+  particles=particles.filter(p=>p.life>0);
+}
+
+function drawParticles() {
+
+  particles.forEach(p=>{
+
+    ctx.fillStyle="#ffb347";
+    ctx.globalAlpha=p.life/25;
+
+    ctx.fillRect(p.x,p.y,5,5);
+
+  });
+
+  ctx.globalAlpha=1;
+}
+
+// ====================================
+// BACKGROUND
+// ====================================
+
+function drawBackground() {
+
+  ctx.fillStyle="#101d2b";
+  ctx.fillRect(0,0,W,H);
+
+  ctx.fillStyle="#ffffff";
+
+  for(let i=0;i<90;i++) {
+
+    let x=(i*137)%W;
+    let y=(i*79+frame*0.5)%H;
+
+    ctx.fillRect(x,y,2,2);
+  }
+
+  ctx.strokeStyle="rgba(60,130,160,0.15)";
+
+  for(let x=0;x<W;x+=50) {
+    ctx.beginPath();
+    ctx.moveTo(x,0);
+    ctx.lineTo(x,H);
+    ctx.stroke();
+  }
+
+  for(let y=0;y<H;y+=50) {
+    ctx.beginPath();
+    ctx.moveTo(0,y);
+    ctx.lineTo(W,y);
+    ctx.stroke();
+  }
+}
+
+// ====================================
+// DRAW HEALTH BAR
+// ====================================
+
+function healthBar(x,y,hp,maxHp=60) {
+
+  ctx.fillStyle="#333";
+  ctx.fillRect(x-20,y-35,40,5);
+
+  ctx.fillStyle=hp>30?"#35df90":"#ff4444";
+
+  ctx.fillRect(
+    x-20,y-35,
+    40*Math.max(0,hp/maxHp),5
+  );
+}
+
+// ====================================
+// MAIN DRAW FUNCTION
+// ====================================
+
+function drawGame() {
+
+  drawBackground();
+
+  friendlyDrones.forEach(d=>
+    drawDrone(d.x,d.y,"#39e5b2")
+  );
+
+  enemies.forEach(e=>{
+    drawJet(e.x,e.y,"#ff4949");
+    healthBar(e.x,e.y,e.hp);
+  });
+
+  enemyDrones.forEach(d=>{
+    drawDrone(d.x,d.y,"#ff4949");
+    healthBar(d.x,d.y,d.hp,30);
+  });
+
+  drawJet(
+    player.x,
+    player.y,
+    "#39bfff",
+    player.angle
+  );
+
+  projectiles.forEach(p=>{
+
+    ctx.fillStyle="#ffe66d";
+    ctx.shadowColor="#ffe66d";
+    ctx.shadowBlur=12;
+
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
+    ctx.fill();
+
+    ctx.shadowBlur=0;
+
+  });
+
+  drawParticles();
+
+  ctx.fillStyle="white";
+  ctx.font="14px Arial";
+
+  ctx.fillText("FRIENDLY SQUADRON",15,25);
+  ctx.fillText(
+    "ENEMY CONTACTS: "+(enemies.length+enemyDrones.length),
+    15,45
+  );
+
+  if(gameOver) {
+
+    ctx.fillStyle="rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,W,H);
+
+    ctx.fillStyle="#ff5555";
+    ctx.font="bold 48px Arial";
+    ctx.textAlign="center";
+
+    ctx.fillText("MISSION FAILED",W/2,H/2);
+
+    ctx.font="20px Arial";
+    ctx.fillStyle="white";
+
+    ctx.fillText(
+      "Final Score: "+score,
+      W/2,H/2+40
+    );
+
+    ctx.textAlign="left";
+  }
+}
+
+// ====================================
+// GAME LOOP
+// ====================================
+
+function loop() {
+
+  frame++;
+
+  if(!gameOver) {
+
+    updatePlayer();
+    shoot();
+    updateFriendlyDrones();
+    updateEnemies();
+    updateProjectiles();
+    updateParticles();
+
+    if(player.hp<=0) {
+
+      player.hp=0;
+      gameOver=true;
+
+      document.getElementById("status").textContent=
+        "MISSION FAILED";
+    }
+
+  }
+
+  drawGame();
+
+  document.getElementById("health").textContent=
+    Math.ceil(player.hp);
+
+  document.getElementById("score").textContent=score;
+
+  document.getElementById("enemyCount").textContent=
+    enemies.length+enemyDrones.length;
+
+  animationId=requestAnimationFrame(loop);
+}
+
+// START
+restartGame();
+
+</script>
 </body>
 </html>
